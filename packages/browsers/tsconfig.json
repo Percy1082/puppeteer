@@ -3,7 +3,12 @@
   "compilerOptions": {
     "outDir": "lib",
     "rootDir": "src",
-    "types": ["node"]
+    "types": ["node"],
+    "lib": [
+      "ES2022",
+      // Array.fromAsync; generally safe on Node 22+, our minimum engine.
+      "ESNext.Array"
+    ]
   },
   "include": ["src/**/*"]
 }

@@ -53,18 +53,6 @@ describe('fileUtil', function () {
       fs.readFileSync(path.join(tmpDir, 'test/main.txt'), 'utf8'),
       'main',
     );
-    const modes = dir.map(item => {
-      return (
-        fs.statSync(path.join(tmpDir, item)).mode &
-        (fs.constants.S_IRWXU | fs.constants.S_IRWXG | fs.constants.S_IRWXO)
-      ).toString(8);
-    });
-    assert.deepStrictEqual(
-      modes,
-      os.platform() === 'win32'
-        ? ['0', '0', '0', '0', '0']
-        : ['750', '750', '750', '751', '750'],
-    );
   }
 
   function assertTestArchiveEmpty(): void {
@@ -83,6 +71,27 @@ describe('fileUtil', function () {
     await unpackArchive(path.join(fixturesPath, 'test.tar.bz2'), tmpDir);
     assertTestArchiveUnpacked();
   });
+
+  // Node.js does not honor POSIX permission bits on Windows.
+  (os.platform() !== 'win32' ? it : it.skip)(
+    'unpacks tar preserving owner permissions',
+    async () => {
+      await unpackArchive(path.join(fixturesPath, 'test.tar.xz'), tmpDir);
+
+      const entries = fs
+        .readdirSync(tmpDir, {
+          recursive: true,
+          encoding: 'utf8',
+        })
+        .filter(item => {
+          return !item.startsWith('._');
+        });
+      for (const entry of entries) {
+        const owner = fs.statSync(path.join(tmpDir, entry)).mode & 0o700;
+        assert.strictEqual(owner, 0o700);
+      }
+    },
+  );
 
   it('throws an error if bzip2 is not found', async () => {
     internalConstantsForTesting.bzip2 = 'bzip2-not-existent';

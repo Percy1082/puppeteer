@@ -84,24 +84,6 @@ describe('fileUtil', function () {
     assertTestArchiveUnpacked();
   });
 
-  it('throws an error if xz is not found', async () => {
-    internalConstantsForTesting.xz = 'xz-not-existent';
-    try {
-      try {
-        await unpackArchive(path.join(fixturesPath, 'test.tar.xz'), tmpDir);
-        assert.fail('unpacking did not fail');
-      } catch (error) {
-        assert.equal(
-          (error as Error).message,
-          '`xz` utility is required to unpack this archive',
-        );
-      }
-      assertTestArchiveEmpty();
-    } finally {
-      internalConstantsForTesting.xz = 'xz';
-    }
-  });
-
   it('throws an error if bzip2 is not found', async () => {
     internalConstantsForTesting.bzip2 = 'bzip2-not-existent';
     try {

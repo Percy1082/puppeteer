@@ -84,6 +84,60 @@ describe('fileUtil', function () {
     assertTestArchiveUnpacked();
   });
 
+  it('unpacks zip extracting every entry with its structure and contents', async () => {
+    await unpackArchive(path.join(fixturesPath, 'test.zip'), tmpDir);
+
+    const entries = fs
+      .readdirSync(tmpDir, {recursive: true})
+      .filter(item => {
+        return !(item as string).startsWith('._');
+      })
+      .sort();
+    assert.deepStrictEqual(entries, [
+      'browser',
+      path.join('browser', 'chrome'),
+      path.join('browser', 'locales'),
+      path.join('browser', 'locales', 'en-US.pak'),
+      path.join('browser', 'product_logo.png'),
+    ]);
+    assert.strictEqual(
+      fs.readFileSync(path.join(tmpDir, 'browser/locales/en-US.pak'), 'utf8'),
+      'resource',
+    );
+    assert.strictEqual(
+      fs.readFileSync(path.join(tmpDir, 'browser/product_logo.png'), 'utf8'),
+      'logo',
+    );
+  });
+
+  // Symlinks appear only in the macOS archives. Verified against
+  // Chrome for Testing 149.0.7827.54 on 2026-06-02.
+  (os.platform() === 'darwin' ? it : it.skip)(
+    'unpacks zip preserving symlinks',
+    async () => {
+      await unpackArchive(path.join(fixturesPath, 'test-symlink.zip'), tmpDir);
+
+      const link = path.join(tmpDir, 'browser/Current');
+      assert.ok(fs.lstatSync(link).isSymbolicLink());
+      assert.strictEqual(fs.readlinkSync(link), 'chrome');
+    },
+  );
+
+  // Node.js does not honor POSIX permission bits on Windows.
+  (os.platform() !== 'win32' ? it : it.skip)(
+    'unpacks zip preserving owner permissions',
+    async () => {
+      await unpackArchive(path.join(fixturesPath, 'test.zip'), tmpDir);
+
+      const executable = fs.statSync(path.join(tmpDir, 'browser/chrome')).mode;
+      assert.strictEqual(executable & 0o700, 0o700);
+      const regular = fs.statSync(
+        path.join(tmpDir, 'browser/product_logo.png'),
+      ).mode;
+      assert.strictEqual(regular & 0o700, 0o600);
+    },
+  );
+
   it('throws an error if xz is not found', async () => {
     internalConstantsForTesting.xz = 'xz-not-existent';
     try {

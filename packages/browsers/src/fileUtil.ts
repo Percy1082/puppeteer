@@ -6,12 +6,15 @@
 
 import type {ChildProcessByStdio} from 'node:child_process';
 import {spawnSync, spawn, execFile} from 'node:child_process';
-import {createReadStream} from 'node:fs';
-import {mkdir, readdir} from 'node:fs/promises';
+import {constants, createReadStream, createWriteStream} from 'node:fs';
+import {mkdir, readdir, symlink} from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Readable, Transform, Writable} from 'node:stream';
 import {Stream} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
+
+import type {Entry, Options, ZipFile} from 'yauzl';
 
 import {debug} from './debug.js';
 
@@ -191,54 +194,68 @@ async function extractZip(
   archivePath: string,
   folderPath: string,
 ): Promise<void> {
+  const {default: yauzl} = await import('yauzl');
+  const open = promisify<string, Options, ZipFile>(yauzl.open);
   try {
-    if (process.platform === 'win32') {
-      const systemRoot =
-        process.env['SystemRoot'] ?? process.env['SYSTEMROOT'] ?? 'C:\\Windows';
-      try {
-        const systemTar = `${systemRoot}\\System32\\tar.exe`;
-        // -x: extract files
-        // -f: specify the archive file
-        // -C: extract to the specified directory
-        await execFileAsync(systemTar, ['-xf', archivePath, '-C', folderPath]);
-        return;
-      } catch (tarError) {
-        debugFileUtil?.(`tar.exe extraction failed: ${tarError}`);
-      }
-      try {
-        await execFileAsync('powershell.exe', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          '& { Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force }',
-          archivePath,
-          folderPath,
-        ]);
-        return;
-      } catch (powershellError) {
-        debugFileUtil?.(`powershell.exe extraction failed: ${powershellError}`);
-      }
-      await execFileAsync('pwsh.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '& { Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force }',
-        archivePath,
-        folderPath,
-      ]);
-    } else {
-      // -o: overwrite existing files without prompting
-      // -d: extract files into the specified directory
-      await execFileAsync('unzip', ['-o', archivePath, '-d', folderPath]);
-    }
-  } catch (error: any) {
-    if (error?.code === 'ENOENT') {
-      throw new Error(
-        `Extraction failed: Required native binary ('tar.exe', 'powershell.exe', 'pwsh.exe' or 'unzip') was not found in the system PATH.`,
-      );
-    }
-    throw new Error(
-      `Extraction failed: ${error?.stderr?.toString() || error?.message}`,
-    );
+    const zipFile = await open(archivePath, {lazyEntries: true});
+    await new Promise((resolve, reject) => {
+      zipFile
+        .on('error', reject)
+        .on('end', resolve)
+        .on('entry', entry => {
+          extractZipEntry(zipFile, entry, folderPath).then(() => {
+            zipFile.readEntry();
+          }, reject);
+        })
+        .readEntry();
+    });
+  } catch (error) {
+    throw new Error(`Extraction failed: ${archivePath}`, {cause: error});
   }
+}
+
+/**
+ * @internal
+ */
+async function extractZipEntry(
+  zipFile: ZipFile,
+  entry: Entry,
+  folderPath: string,
+): Promise<void> {
+  const {S_IFMT, S_IFDIR, S_IFLNK} = constants;
+
+  // see https://github.com/max-mapper/extract-zip/blob/v2.0.1/index.js#L90-L107
+  const unixMode = entry.externalFileAttributes >>> 16;
+  const isDirectory =
+    (unixMode & S_IFMT) === S_IFDIR ||
+    entry.fileName.endsWith('/') ||
+    (entry.versionMadeBy >> 8 === 0 && entry.externalFileAttributes === 0x10);
+  const isSymlink = (unixMode & S_IFMT) === S_IFLNK;
+  // Fall back to sensible defaults for archives without Unix attributes.
+  const mode =
+    unixMode === 0 ? (isDirectory ? 0o755 : 0o644) : unixMode & 0o777;
+
+  const destination = path.join(folderPath, entry.fileName);
+  if (isDirectory) {
+    await mkdir(destination, {recursive: true, mode});
+    return;
+  }
+  await mkdir(path.dirname(destination), {recursive: true});
+
+  const readStream = await promisify(zipFile.openReadStream.bind(zipFile))(
+    entry,
+  );
+  if (isSymlink) {
+    const chunks = await Array.fromAsync(
+      // A Readable yields a non-Buffer chunk only with an encoding set or in
+      // object mode, so it is typed AsyncIterable<any>.
+      // see https://github.com/nodejs/node/blob/v22.12.0/doc/api/stream.md?plain=1#L1222-L1241
+      // The Readable from yauzl is neither.
+      // see https://github.com/thejoshwolfe/yauzl/blob/3.3.2/index.js#L392-L487
+      readStream as AsyncIterable<Buffer>,
+    );
+    await symlink(Buffer.concat(chunks).toString('utf8'), destination);
+    return;
+  }
+  await pipeline(readStream, createWriteStream(destination, {mode}));
 }

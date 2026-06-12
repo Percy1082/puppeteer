@@ -1,5 +1,20 @@
 # Changelog
 
+## [25.2.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v25.1.0...puppeteer-v25.2.0) (2026-06-12)
+
+
+### 🛠️ Fixes
+
+* restore the reading config `.puppeteerrc` ([#15089](https://github.com/puppeteer/puppeteer/issues/15089)) ([797faff](https://github.com/puppeteer/puppeteer/commit/797faff26d96d1a509bff01607634b8088ed8631))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.0.4 to 3.0.5
+    * puppeteer-core bumped from 25.1.0 to 25.2.0
+
 ## [25.1.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v25.0.4...puppeteer-v25.1.0) (2026-05-26)
 
 

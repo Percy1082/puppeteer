@@ -84,6 +84,7 @@
   ],
   "dependencies": {
     "modern-tar": "^0.7.6",
+    "xz-decompress": "^0.2.3",
     "yargs": "^18.0.0"
   },
   "peerDependencies": {

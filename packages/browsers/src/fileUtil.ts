@@ -9,8 +9,9 @@ import {spawnSync, spawn, execFile} from 'node:child_process';
 import {createReadStream} from 'node:fs';
 import {mkdir, readdir} from 'node:fs/promises';
 import * as path from 'node:path';
-import type {Readable, Transform, Writable} from 'node:stream';
-import {Stream} from 'node:stream';
+import type {Transform, Writable} from 'node:stream';
+import {Readable, Stream} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 
 import {debug} from './debug.js';
@@ -49,7 +50,7 @@ export async function unpackArchive(
       );
     }
   } else if (archivePath.endsWith('.tar.xz')) {
-    await extractTar(archivePath, folderPath, 'xz');
+    await extractTarXz(archivePath, folderPath);
   } else {
     throw new Error(`Unsupported archive format: ${archivePath}`);
   }
@@ -105,7 +106,6 @@ function createTransformStream(
  * @internal
  */
 export const internalConstantsForTesting = {
-  xz: 'xz',
   bzip2: 'bzip2',
 };
 
@@ -149,6 +149,21 @@ async function extractTar(
     tar.once('finish', fulfill);
     createReadStream(tarPath).pipe(createTransformStream(unpack)).pipe(tar);
   });
+}
+
+/**
+ * @internal
+ */
+async function extractTarXz(
+  tarPath: string,
+  folderPath: string,
+): Promise<void> {
+  const {unpackTar} = await import('modern-tar/fs');
+  const {default: xzDecompress} = await import('xz-decompress');
+  const decompressed = new xzDecompress.XzReadableStream(
+    Readable.toWeb(createReadStream(tarPath)),
+  );
+  await pipeline(Readable.fromWeb(decompressed), unpackTar(folderPath));
 }
 
 /**

@@ -17,7 +17,7 @@ import {html, waitEvent} from '../utils.js';
 
 describe('Page.webmcp', function () {
   const state = setupSeparateTestBrowserHooks({
-    args: ['--enable-features=WebMCPTesting,DevToolsWebMCPSupport'],
+    args: ['--enable-features=WebMCPTesting'],
     acceptInsecureCerts: true,
   });
 
@@ -39,7 +39,7 @@ describe('Page.webmcp', function () {
 
     // Register an imperative WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'test-tool-1',
         description: 'A test tool 1',
         inputSchema: {
@@ -113,7 +113,7 @@ describe('Page.webmcp', function () {
 
     // Register an imperative WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'test-tool-1',
         description: 'A test tool 1',
         inputSchema: {
@@ -181,7 +181,7 @@ describe('Page.webmcp', function () {
     // Register an imperative WebMCP tool.
     using controllerHandle = await page.evaluateHandle(() => {
       const controller = new AbortController();
-      (window as any).navigator.modelContext.registerTool(
+      (document as any).modelContext.registerTool(
         {
           name: 'test-tool-1',
           description: 'A test tool 1',
@@ -207,7 +207,6 @@ describe('Page.webmcp', function () {
 
     // Unregister imperative WebMCP tool.
     await controllerHandle.evaluate(el => {
-      (window as any).navigator.modelContext.unregisterTool?.('test-tool-1');
       el.abort();
     });
 
@@ -399,7 +398,7 @@ describe('Page.webmcp', function () {
 
     // Register a WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'test-tool-1',
         description: 'A test tool 1',
         inputSchema: {
@@ -424,9 +423,10 @@ describe('Page.webmcp', function () {
     });
 
     // Execute WebMCP tool.
-    await page.evaluate(() => {
-      (window as any).navigator.modelContextTesting.executeTool(
-        'test-tool-1',
+    await page.evaluate(async () => {
+      const [tool] = await (document as any).modelContext.getTools();
+      (document as any).modelContext.executeTool(
+        tool,
         JSON.stringify({text: 'test'}),
       );
     });
@@ -465,7 +465,7 @@ describe('Page.webmcp', function () {
 
     // Register a WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'test-tool-1',
         description: 'A test tool 1',
         inputSchema: {
@@ -490,9 +490,10 @@ describe('Page.webmcp', function () {
     });
 
     // Execute WebMCP tool.
-    await page.evaluate(() => {
-      (window as any).navigator.modelContextTesting.executeTool(
-        'test-tool-1',
+    await page.evaluate(async () => {
+      const [tool] = await (document as any).modelContext.getTools();
+      (document as any).modelContext.executeTool(
+        tool,
         JSON.stringify({text: 'world'}),
       );
     });
@@ -516,7 +517,7 @@ describe('Page.webmcp', function () {
 
     // Register a WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'raise-exception-tool',
         description: 'A tool that raises JS exception',
         execute: () => {
@@ -534,11 +535,9 @@ describe('Page.webmcp', function () {
     });
 
     // Execute WebMCP tool.
-    await page.evaluate(() => {
-      (window as any).navigator.modelContextTesting.executeTool(
-        'raise-exception-tool',
-        '{}',
-      );
+    await page.evaluate(async () => {
+      const [tool] = await (document as any).modelContext.getTools();
+      (document as any).modelContext.executeTool(tool, '{}');
     });
 
     const call = await toolCalled;
@@ -561,7 +560,7 @@ describe('Page.webmcp', function () {
 
     // Register a WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'test-tool-1',
         description: 'A test tool 1',
         inputSchema: {
@@ -575,25 +574,28 @@ describe('Page.webmcp', function () {
       });
     });
 
+    const toolCalled = new Promise<WebMCPToolCall>(resolve => {
+      page.webmcp.once('toolinvoked', resolve);
+    });
+
     const toolResponded = new Promise<WebMCPToolCallResult>(resolve => {
       page.webmcp.once('toolresponded', resolve);
     });
 
     // Execute unknown WebMCP tool.
-    await page.evaluate(() => {
-      (window as any).navigator.modelContextTesting.executeTool(
-        'unknown-tool-name',
-        '{}',
-      );
+    await page.evaluate(async () => {
+      const [tool] = await (document as any).modelContext.getTools();
+      (document as any).modelContext.executeTool(tool, 'invalid json');
     });
 
+    const call = await toolCalled;
     const response = await toolResponded;
 
-    expect(response.id).toBeDefined();
-    expect(response.call).toBeUndefined();
+    expect(response.id).toBe(call.id);
+    expect(response.call).toBe(call);
     expect(response.status).toBe('Error');
     expect(response.output).toBeUndefined();
-    expect(response.errorText).toBe('Tool not found: unknown-tool-name');
+    expect(response.errorText).toBe('Failed to parse input arguments');
     expect(response.exception).toBeUndefined();
   });
 
@@ -609,7 +611,7 @@ describe('Page.webmcp', function () {
 
     // Register an imperative WebMCP tool.
     await page.evaluate(() => {
-      (window as any).navigator.modelContext.registerTool({
+      (document as any).modelContext.registerTool({
         name: 'test-tool-1',
         description: 'A test tool 1',
         inputSchema: {
